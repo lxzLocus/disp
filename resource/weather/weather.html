@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>National Weather Forecast</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: white;
+            color: #333;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            flex-direction: row;
+        }
+
+        #weather-wrapper {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+
+        #weather-container {
+            position: relative;
+            /* 
+               Assuming the map image is 16:9. 
+               To align left, we let it take up space based on its aspect ratio.
+               If we want it to be "left aligned" in a 1920x1080 screen, 
+               and the comment on the right, we can split the screen.
+               Let's give the map 75% width and comment 25% width roughly.
+            */
+            flex: 3;
+            height: 100%;
+            background-image: url('forecast_basemap.png');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: left center;
+            /* Align map to left */
+        }
+
+        #comment-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 40px;
+            background-color: #f0f4f8;
+            /* Light background for contrast */
+            box-shadow: -5px 0 15px rgba(0, 0, 0, 0.1);
+            z-index: 200;
+        }
+
+        .comment-title {
+            font-size: 1.8rem;
+            font-weight: bold;
+            margin-bottom: 20px;
+            color: #1e3c72;
+            border-bottom: 2px solid #1e3c72;
+            padding-bottom: 10px;
+        }
+
+        .comment-text {
+            font-size: 1.2rem;
+            line-height: 1.6;
+            color: #333;
+        }
+
+        .city-card {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(5px);
+            border-radius: 10px;
+            padding: 10px;
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+            width: 120px;
+            transform: translate(-50%, -50%);
+            /* Center the card on the coordinate */
+            user-select: none;
+            /* Prevent text selection during drag */
+            z-index: 100;
+            /* Ensure above map */
+            color: white;
+        }
+
+        .city-name {
+            font-size: 1rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .temperature {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin: 5px 0;
+        }
+
+        .condition {
+            font-size: 0.8rem;
+            opacity: 0.9;
+        }
+
+        .weather-icon {
+            width: 50px;
+            height: 40px;
+            pointer-events: none;
+            /* Prevent image dragging interfering with card dragging */
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 2rem;
+        }
+
+        /* Edit Mode Styles */
+        /* Edit Mode Styles Removed */
+
+        .city-card.draggable {
+            cursor: move;
+            border: 2px solid yellow;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Edit controls removed -->
+
+    <div id="weather-wrapper">
+        <div id="weather-container">
+            <div class="loading">Loading weather data...</div>
+        </div>
+        <div id="comment-container">
+            <div id="comment-title" class="comment-title"></div>
+            <div id="comment-text" class="comment-text"></div>
+        </div>
+    </div>
+
+    <script>
+        let cities = [
+            {
+                "name": "札幌",
+                "id": "016010",
+                "top": "16.9%",
+                "left": "62.6%"
+            },
+            {
+                "name": "仙台",
+                "id": "040010",
+                "top": "42.9%",
+                "left": "71.1%"
+            },
+            {
+                "name": "新潟",
+                "id": "150010",
+                "top": "36.1%",
+                "left": "58.4%"
+            },
+            {
+                "name": "金沢",
+                "id": "170010",
+                "top": "47.9%",
+                "left": "40.7%"
+            },
+            {
+                "name": "東京",
+                "id": "130010",
+                "top": "73.8%",
+                "left": "62.3%"
+            },
+            {
+                "name": "名古屋",
+                "id": "230010",
+                "top": "79.3%",
+                "left": "50.2%"
+            },
+            {
+                "name": "大阪",
+                "id": "270000",
+                "top": "82.4%",
+                "left": "38.7%"
+            },
+            {
+                "name": "広島",
+                "id": "340010",
+                "top": "55.4%",
+                "left": "29.6%"
+            },
+            {
+                "name": "高知",
+                "id": "390010",
+                "top": "83.9%",
+                "left": "25.1%"
+            },
+            {
+                "name": "福岡",
+                "id": "400010",
+                "top": "60.7%",
+                "left": "14.5%"
+            },
+            {
+                "name": "那覇",
+                "id": "471010",
+                "top": "21.3%",
+                "left": "27.7%"
+            }
+        ];
+
+        let isEditMode = false;
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            const cards = document.querySelectorAll('.city-card');
+            cards.forEach(card => {
+                if (isEditMode) {
+                    card.classList.add('draggable');
+                    makeDraggable(card);
+                } else {
+                    card.classList.remove('draggable');
+                    card.onmousedown = null;
+                }
+            });
+            updateConfigOutput();
+        }
+
+        function makeDraggable(elmnt) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+            elmnt.onmousedown = dragMouseDown;
+
+            function dragMouseDown(e) {
+                e = e || window.event;
+                e.preventDefault();
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+                document.onmouseup = closeDragElement;
+                document.onmousemove = elementDrag;
+            }
+
+            function elementDrag(e) {
+                e = e || window.event;
+                e.preventDefault();
+                pos1 = pos3 - e.clientX;
+                pos2 = pos4 - e.clientY;
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+
+                // Calculate new position
+                let newTop = elmnt.offsetTop - pos2;
+                let newLeft = elmnt.offsetLeft - pos1;
+
+                // Boundary checks (optional, but good for UX)
+                const container = document.getElementById('weather-container');
+                if (newTop < 0) newTop = 0;
+                if (newLeft < 0) newLeft = 0;
+                if (newTop + elmnt.offsetHeight > container.offsetHeight) newTop = container.offsetHeight - elmnt.offsetHeight;
+                if (newLeft + elmnt.offsetWidth > container.offsetWidth) newLeft = container.offsetWidth - elmnt.offsetWidth;
+
+                elmnt.style.top = newTop + "px";
+                elmnt.style.left = newLeft + "px";
+            }
+
+            function closeDragElement() {
+                document.onmouseup = null;
+                document.onmousemove = null;
+                updateCityPosition(elmnt);
+            }
+        }
+
+        function updateCityPosition(card) {
+            const container = document.getElementById('weather-container');
+            const cityName = card.querySelector('.city-name').innerText;
+            const city = cities.find(c => c.name === cityName);
+
+            if (city) {
+                // Convert px to %
+                const topPercent = (card.offsetTop / container.offsetHeight * 100).toFixed(1) + '%';
+                const leftPercent = (card.offsetLeft / container.offsetWidth * 100).toFixed(1) + '%';
+
+                city.top = topPercent;
+                city.left = leftPercent;
+
+                // Update style to use % so it remains responsive
+                card.style.top = topPercent;
+                card.style.left = leftPercent;
+
+                updateConfigOutput();
+            }
+        }
+
+        function updateConfigOutput() {
+            const output = document.getElementById('config-output');
+            if (!output) return; // config-output element doesn't exist, skip
+            // Create a clean copy of cities without internal properties if any
+            const cleanCities = cities.map(({ name, id, top, left }) => ({ name, id, top, left }));
+            output.value = JSON.stringify(cleanCities, null, 4);
+        }
+
+        const CACHE_KEY = 'weather_data_cache_v2';
+        const CACHE_DURATION = 6 * 60 * 60 * 1000; // 6 hours
+
+        async function loadWeatherData() {
+            const container = document.getElementById('weather-container');
+            const cached = localStorage.getItem(CACHE_KEY);
+            const now = Date.now();
+
+            let weatherData = null;
+
+            if (cached) {
+                try {
+                    const parsed = JSON.parse(cached);
+                    if (now - parsed.timestamp < CACHE_DURATION) {
+                        console.log('Using cached weather data');
+                        weatherData = parsed.data;
+                    }
+                } catch (e) {
+                    console.error('Error parsing cache', e);
+                }
+            }
+
+            if (!weatherData) {
+                console.log('Fetching new weather data');
+                weatherData = await fetchAllData();
+                if (weatherData) {
+                    localStorage.setItem(CACHE_KEY, JSON.stringify({
+                        timestamp: now,
+                        data: weatherData
+                    }));
+                }
+            }
+
+            if (weatherData) {
+                renderWeather(weatherData.cities);
+                renderComment(weatherData.comment);
+            }
+        }
+
+        async function fetchAllData() {
+            const data = {
+                cities: [],
+                comment: {}
+            };
+
+            // Fetch Comment from server API
+            try {
+                const response = await fetch('/api/weather-comment');
+                data.comment = await response.json();
+                console.log('Comment data:', data.comment);
+            } catch (error) {
+                console.error('Error fetching weather comment:', error);
+            }
+
+            // Fetch Cities
+            for (const city of cities) {
+                try {
+                    const url = `https://weather.tsukumijima.net/api/forecast?city=${city.id}`;
+                    const response = await fetch(url);
+                    const cityData = await response.json();
+
+                    // Process data immediately to save space/complexity
+                    let forecast = cityData.forecasts[0];
+                    let tempMax = forecast.temperature.max.celsius;
+                    let tempMin = forecast.temperature.min.celsius;
+
+                    if (tempMax === null && tempMin === null) {
+                        forecast = cityData.forecasts[1];
+                        tempMax = forecast.temperature.max.celsius;
+                        tempMin = forecast.temperature.min.celsius;
+                    }
+
+                    data.cities.push({
+                        ...city,
+                        tempMax,
+                        tempMin,
+                        weather: forecast.telop,
+                        iconUrl: forecast.image.url
+                    });
+
+                } catch (error) {
+                    console.error(`Error fetching weather for ${city.name}:`, error);
+                    data.cities.push({
+                        ...city,
+                        error: true
+                    });
+                }
+            }
+            return data;
+        }
+
+        function renderComment(data) {
+            console.log('renderComment called with:', data);
+            if (data.title) {
+                document.getElementById('comment-title').innerText = data.title;
+                console.log('Title set to:', data.title);
+            }
+            if (data.comment) {
+                document.getElementById('comment-text').innerText = data.comment;
+                console.log('Comment set to:', data.comment);
+            }
+        }
+
+        function renderWeather(cityDataList) {
+            const container = document.getElementById('weather-container');
+
+            // Clear existing cards
+            const existingCards = container.querySelectorAll('.city-card');
+            existingCards.forEach(card => card.remove());
+
+            // Remove loading
+            const loading = container.querySelector('.loading');
+            if (loading) loading.remove();
+
+            cityDataList.forEach(cityData => {
+                const card = document.createElement('div');
+                card.className = 'city-card';
+                card.style.top = cityData.top;
+                card.style.left = cityData.left;
+
+                if (cityData.error) {
+                    card.innerHTML = `
+                        <div class="city-name">${cityData.name}</div>
+                        <div class="condition">取得失敗</div>
+                    `;
+                } else {
+                    const tempDisplay = cityData.tempMax ? `${cityData.tempMax}°C` : (cityData.tempMin ? `${cityData.tempMin}°C` : '--');
+                    card.innerHTML = `
+                        <div class="city-name">${cityData.name}</div>
+                        <img src="${cityData.iconUrl}" alt="${cityData.weather}" class="weather-icon" draggable="false">
+                        <div class="temperature">${tempDisplay}</div>
+                        <div class="condition">${cityData.weather}</div>
+                    `;
+                }
+                container.appendChild(card);
+            });
+
+            updateConfigOutput();
+        }
+
+        loadWeatherData();
+    </script>
+</body>
+
+</html>
